@@ -1,0 +1,37 @@
+[package]
+name = "metar-map"
+version = "0.1.0"
+authors = ["Oleksii Suprun <aleksey.suprun@gmail.com>"]
+edition = "2024"
+
+[[bin]]
+name = "metar-map"
+harness = false # do not use the built-in cargo test harness -> resolve rust-analyzer errors
+
+[profile.release]
+opt-level = "s"
+
+[profile.dev]
+opt-level = "z"
+
+[dependencies]
+log = "0.4"
+esp-idf-svc = "0.53.0"
+smart-leds = "0.4.0"
+ws2812-esp32-rmt-driver = { version = "0.15.0", features = ["smart-leds-trait"] }
+embedded-svc = "0.29.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[build-dependencies]
+embuild = "0.33.7"
+
+# Fix combined RMT encoder flags panicking in interrupt context (upstream PR #600).
+# Pin sys alongside hal because the upstream workspace uses a path dependency.
+[patch.crates-io]
+esp-idf-hal = { git = "https://github.com/esp-rs/esp-idf", rev = "c7f262620808e25129f3cb07d9914e5e2188a12e" }
+esp-idf-sys = { git = "https://github.com/esp-rs/esp-idf", rev = "c7f262620808e25129f3cb07d9914e5e2188a12e" }
+
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_wifi_service", version = "=0.5.3" }
+bindings_header = "src/wifi_bindings.h"
