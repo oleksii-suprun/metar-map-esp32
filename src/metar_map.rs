@@ -3,7 +3,6 @@ use crate::{config, metar};
 use smart_leds::{RGB8, SmartLedsWrite};
 use std::error::Error;
 use std::sync::LazyLock;
-use std::time::Instant;
 use ws2812_esp32_rmt_driver::Ws2812Esp32Rmt;
 
 static ALL_KNOWN_AIRPORT_CODES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
@@ -19,47 +18,19 @@ static ALL_KNOWN_AIRPORT_CODES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
     codes
 });
 
-/// Updates the map LEDs from the latest METAR flight categories when a refresh is due.
+/// Fetches the latest METAR reports and updates the map LEDs.
 ///
-/// Returns immediately if `next_refresh` is still in the future. Otherwise, each
-/// airport uses the first available flight category from its own report or its
-/// fallbacks, in configuration order.
-///
-/// Uses fixed-delay scheduling, so missed refreshes are skipped. Once the LED
-/// colors are ready, sets `next_refresh` to the current time plus
-/// `METAR_REFRESH_INTERVAL` before writing to the strip.
-///
-/// If fetching METAR data fails, logs a warning, leaves the LEDs unchanged,
-/// sets `next_refresh` to the current time plus `METAR_RETRY_INTERVAL`, and
-/// returns `Ok(())`.
+/// Each airport uses its own flight category if available, then tries its
+/// fallbacks in configuration order. If none provides a category, the LED
+/// displays the unknown color.
 ///
 /// # Errors
 ///
-/// Returns an error if writing to the LED strip fails. The normal refresh
-/// deadline remains in effect.
-pub fn refresh_map_leds(
-    next_refresh: &mut Instant,
-    led_stripe: &mut Ws2812Esp32Rmt,
-) -> Result<(), Box<dyn Error>> {
-    if Instant::now() < *next_refresh {
-        return Ok(());
-    }
-
-    match get_current_flight_category_colors() {
-        Ok(state) => {
-            // Schedule first so an LED error doesn't trigger a new download every loop.
-            *next_refresh = Instant::now() + config::METAR_REFRESH_INTERVAL;
-            led_stripe.write(state)?;
-        }
-        Err(error) => {
-            log::warn!(
-                "METAR refresh failed: {error}; retrying in {} seconds",
-                config::METAR_RETRY_INTERVAL.as_secs()
-            );
-            *next_refresh = Instant::now() + config::METAR_RETRY_INTERVAL;
-        }
-    }
-
+/// Returns an error if fetching or parsing the reports fails, leaving the LEDs
+/// unchanged. Also returns an error if writing to the LED strip fails.
+pub fn refresh_map_leds(led_stripe: &mut Ws2812Esp32Rmt) -> Result<(), Box<dyn Error>> {
+    let colors = get_current_flight_category_colors()?;
+    led_stripe.write(colors)?;
     Ok(())
 }
 

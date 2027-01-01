@@ -1,0 +1,67 @@
+name: Firmware release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate release tag against Cargo.toml
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version=1 | jq -er '.packages[0].version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml. Expected v$version."
+            exit 1
+          fi
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+      - name: Install build and packaging tools
+        run: |
+          cargo install ldproxy --locked
+          cargo install espflash --locked
+      - name: Build release firmware
+        run: cargo build --release --locked
+      - name: Generate factory and OTA images
+        run: make espflash/save-image/factory espflash/save-image/ota
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: |
+            target/*/release/metar-map-*-factory.bin
+            target/*/release/metar-map-*-ota.bin
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: firmware
+          path: images
+      - name: Create draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=(images/*/release/metar-map-*-factory.bin images/*/release/metar-map-*-ota.bin)
+          for asset in "${assets[@]}"; do test -s "$asset"; done
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --generate-notes \
+            "${assets[@]}"

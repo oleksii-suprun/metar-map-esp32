@@ -27,10 +27,12 @@ struct MetarError {
 pub fn get_metar_data_by_airports(
     airport_codes: &[&str],
 ) -> Result<HashMap<String, Metar>, Box<dyn Error>> {
-    let response = http::get(&format!(
+    let url = format!(
         "https://aviationweather.gov/api/data/metar?ids={}&format=json",
         airport_codes.join(",")
-    ))?;
+    );
+
+    let response = http::get(&url, &[("Accept", "application/json")])?;
 
     match response.code {
         200 => {

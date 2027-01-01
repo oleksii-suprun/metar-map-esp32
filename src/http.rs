@@ -9,7 +9,7 @@ pub struct HttpResponse {
     pub payload: Vec<u8>,
 }
 
-pub fn get(url: &str) -> Result<HttpResponse, EspIOError> {
+pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse, EspIOError> {
     let connection = EspHttpConnection::new(&Configuration {
         use_global_ca_store: true,
         crt_bundle_attach: Some(esp_idf_svc::sys::esp_crt_bundle_attach),
@@ -17,8 +17,7 @@ pub fn get(url: &str) -> Result<HttpResponse, EspIOError> {
     })?;
 
     let mut client = Client::wrap(connection);
-    let headers = [("accept", "text/plain")];
-    let request = client.request(Method::Get, url, &headers)?;
+    let request = client.request(Method::Get, url, headers)?;
 
     let response = request.submit()?;
     let status = response.status();
@@ -27,11 +26,8 @@ pub fn get(url: &str) -> Result<HttpResponse, EspIOError> {
     let mut payload: Vec<u8> = Vec::new();
     let mut buf = [0_u8; 256];
     let mut reader = response;
-    loop {
-        let size = Read::read(&mut reader, &mut buf)?;
-        if size == 0 {
-            break;
-        }
+
+    while let size @ 1.. = Read::read(&mut reader, &mut buf)? {
         payload.extend_from_slice(&buf[..size]);
     }
 

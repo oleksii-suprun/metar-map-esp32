@@ -1,0 +1,23 @@
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ['**/*.md', 'docs/**']
+
+firmware:
+  - changed-files:
+      - any-glob-to-any-file: ['src/**/*.rs', 'src/**/*.h', 'sdkconfig.defaults', 'partitions.csv']
+
+web-ui:
+  - changed-files:
+      - any-glob-to-any-file: ['src/web/**', 'src/portal.rs']
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file: ['Cargo.toml', 'Cargo.lock', 'components_*.lock', '.github/dependabot.yml']
+
+build:
+  - changed-files:
+      - any-glob-to-any-file: ['.cargo/**', 'rust-toolchain.toml', 'build.rs', 'Makefile', 'scripts/**']
+
+github-actions:
+  - changed-files:
+      - any-glob-to-any-file: ['.github/workflows/**', '.github/labeler.yml']

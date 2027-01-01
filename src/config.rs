@@ -4,6 +4,7 @@ use std::time::Duration;
 
 pub const PROVISIONING_WIFI_SSID: &str = "MetarMap-Setup";
 pub const PROVISIONING_WIFI_PASSWORD: &str = "Hello-MetarMap-123";
+pub const PROVISIONING_WIFI_TIMEOUT: Duration = Duration::from_mins(3);
 
 // NVS namespace and key names are limited to 15 characters.
 pub const NVS_NAMESPACE: &str = "metar_map_wifi";
@@ -11,8 +12,13 @@ pub const NVS_KEY_PRIMARY: &str = "wifi_cfg_a";
 pub const NVS_KEY_BACKUP: &str = "wifi_cfg_b";
 
 pub const LED_STRIP_BRIGHTNESS: u8 = 20;
-pub const METAR_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
+pub const METAR_REFRESH_INTERVAL: Duration = Duration::from_mins(10);
 pub const METAR_RETRY_INTERVAL: Duration = Duration::from_secs(60);
+pub const METAR_REFRESH_MAX_RETRIES: u8 = 3;
+
+pub const OTA_REFRESH_INTERVAL: Duration = Duration::from_hours(1);
+pub const OTA_GITHUB_LATEST_RELEASE_URL: &str =
+    "https://api.github.com/repos/oleksii-suprun/metar-map-esp32/releases/latest";
 
 pub struct AirportConfig {
     pub icao_id: &'static str,

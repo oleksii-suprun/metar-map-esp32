@@ -4,6 +4,7 @@ mod http;
 mod led;
 mod metar;
 mod metar_map;
+mod ota;
 mod portal;
 
 use esp_idf_svc::hal::peripherals::Peripherals;
@@ -32,9 +33,6 @@ static PROVISIONING_STOPPED: AtomicBool = AtomicBool::new(false);
 
 // Setup page bundled by build.rs and embedded in flash; the HTTP agent serves it by pointer.
 static PORTAL_HTML: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/portal.html"));
-
-// Limit setup sessions only when saved profiles are available to return to.
-const PROVISIONING_TIMEOUT: Duration = Duration::from_secs(180);
 
 // Use the generated C bindings so event IDs stay aligned with the component.
 const ESP_WIFI_SERVICE_EVENT_DISCONNECTED: u16 =
@@ -132,7 +130,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let boot_button = PinDriver::input(peripherals.pins.gpio9, Pull::Up)?;
 
-    let mut next_refresh = Instant::now();
+    let mut next_metar_refresh = Instant::now();
+    let mut metar_refresh_retries = 0;
+
+    let mut next_firmware_update = Instant::now();
 
     let mut pressed_since: Option<Instant> = None;
     let mut press_handled = false;
@@ -149,6 +150,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     init_leds(&mut external_led_stripe, &mut builtin_led)?;
 
     let mut status_indicator = StatusIndicator::new(builtin_led)?;
+
+    ota::confirm_firmware()?;
 
     loop {
         handle_provisioning(
@@ -169,11 +172,43 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         // Runtime errors are logged, not returned: leaving main would stop the map
         // while the Wi-Fi service keeps running.
-        if WIFI_READY.load(Ordering::Relaxed)
-            && let Err(error) =
-                metar_map::refresh_map_leds(&mut next_refresh, &mut external_led_stripe)
-        {
-            log::warn!("Could not update the LED strip: {error}");
+        if WIFI_READY.load(Ordering::Relaxed) {
+            if Instant::now() >= next_metar_refresh {
+                next_metar_refresh = Instant::now() + config::METAR_REFRESH_INTERVAL;
+
+                match metar_map::refresh_map_leds(&mut external_led_stripe) {
+                    Ok(_) => {
+                        log::info!("METAR map updated successfully");
+                        metar_refresh_retries = 0;
+                    }
+                    Err(error) if metar_refresh_retries < config::METAR_REFRESH_MAX_RETRIES => {
+                        metar_refresh_retries += 1;
+                        next_metar_refresh = Instant::now() + config::METAR_RETRY_INTERVAL;
+
+                        log::warn!(
+                            "METAR refresh failed: {error}; retrying in {} seconds (attempt {})",
+                            config::METAR_RETRY_INTERVAL.as_secs(),
+                            metar_refresh_retries,
+                        );
+                    }
+                    Err(error) => {
+                        metar_refresh_retries = 0;
+
+                        let now = Instant::now();
+                        let remaining = next_metar_refresh.saturating_duration_since(now);
+
+                        log::warn!("METAR refresh failed: {error}. Retrying in {remaining:.0?}");
+                    }
+                }
+            }
+
+            if Instant::now() >= next_firmware_update {
+                next_firmware_update = Instant::now() + config::OTA_REFRESH_INTERVAL;
+
+                if let Err(error) = ota::update_firmware() {
+                    log::warn!("Could not update the firmware: {error}");
+                }
+            }
         }
 
         sleep(Duration::from_millis(100));
@@ -331,8 +366,11 @@ fn handle_provisioning_notifications(
         *provisioning_deadline = None;
         match has_saved_profiles(profiles) {
             Ok(true) => {
-                *provisioning_deadline = Some(Instant::now() + PROVISIONING_TIMEOUT);
-                log::info!("Provisioning will time out after 180 seconds");
+                *provisioning_deadline = Some(Instant::now() + config::PROVISIONING_WIFI_TIMEOUT);
+                log::info!(
+                    "Provisioning will time out after {} seconds",
+                    config::PROVISIONING_WIFI_TIMEOUT.as_secs()
+                );
             }
             Ok(false) => log::info!("No saved profiles; provisioning has no timeout"),
             Err(error) => {

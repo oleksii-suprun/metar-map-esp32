@@ -1,0 +1,19 @@
+name: Pull request labeler
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write # Create missing labels on first use.
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      # Read changed paths through the API without checking out PR code.
+      - uses: actions/labeler@v6
+        with:
+          sync-labels: true
